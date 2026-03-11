@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPS Measure</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700;800&display=swap');
+  :root{
+    --bg:#0a0f1e;--card:#111827;--blue:#3b82f6;--green:#22c55e;
+    --red:#ef4444;--orange:#f97316;--yellow:#eab308;
+    --text:#fff;--muted:#6b7280;--border:#1f2937;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Noto Sans',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+
+  .header{background:linear-gradient(135deg,#0f172a,#1e3a5f);padding:8px 14px;flex-shrink:0;}
+  .header-top{display:flex;justify-content:space-between;align-items:center;}
+  .header h1{font-size:16px;font-weight:800;color:#60a5fa;}
+  .gps-dot{font-size:11px;font-weight:600;}
+
+  /* BIG RESULT */
+  .result-box{background:linear-gradient(135deg,#0f2027,#1a3a5c);border-bottom:2px solid var(--border);padding:12px 16px;flex-shrink:0;text-align:center;}
+  .res-main{font-size:42px;font-weight:800;color:var(--yellow);line-height:1;}
+  .res-unit{font-size:16px;color:var(--muted);margin-top:2px;}
+  .res-conversions{display:flex;justify-content:center;gap:16px;margin-top:8px;flex-wrap:wrap;}
+  .res-conv{text-align:center;}
+  .rc-val{font-size:14px;font-weight:700;}
+  .rc-label{font-size:9px;color:var(--muted);text-transform:uppercase;}
+
+  #map{flex:1;width:100%;}
+
+  .bottom{background:var(--card);border-top:2px solid var(--border);flex-shrink:0;padding:10px 12px;}
+
+  /* POINT BUTTONS */
+  .point-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}
+  .btn-point{border:none;border-radius:12px;padding:12px 8px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;}
+  .btn-a{background:linear-gradient(135deg,#166534,#22c55e);color:white;}
+  .btn-b{background:linear-gradient(135deg,#991b1b,#ef4444);color:white;}
+  .btn-a:active,.btn-b:active{opacity:0.8;}
+  .btn-a.set{background:linear-gradient(135deg,#14532d,#16a34a);border:2px solid #4ade80;}
+  .btn-b.set{background:linear-gradient(135deg,#7f1d1d,#dc2626);border:2px solid #f87171;}
+  .btn-sub{font-size:9px;opacity:0.85;font-weight:400;}
+
+  .action-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;}
+  .btn-action{border:none;border-radius:10px;padding:9px 6px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;}
+  .btn-measure{background:var(--yellow);color:#000;}
+  .btn-clear{background:#374151;color:var(--muted);}
+  .btn-save{background:var(--blue);color:white;}
+  .btn-action:active{opacity:0.8;}
+  .btn-action:disabled{opacity:0.35;cursor:not-allowed;}
+
+  /* ACCURACY */
+  .acc-bar{text-align:center;margin-bottom:8px;font-size:11px;color:var(--muted);}
+  .acc-good{color:var(--green);}
+  .acc-bad{color:var(--red);}
+
+  /* HISTORY */
+  .hist-toggle{background:none;border:1px solid var(--border);color:var(--muted);border-radius:8px;padding:5px 12px;font-size:11px;cursor:pointer;font-family:inherit;width:100%;margin-top:8px;}
+  .hist-panel{display:none;max-height:160px;overflow-y:auto;margin-top:6px;}
+  .hist-panel.open{display:block;}
+  .hi{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;}
+  .hi:last-child{border-bottom:none;}
+  .hi-val{font-weight:700;color:var(--yellow);}
+  .hi-meta{font-size:10px;color:var(--muted);}
+  .hi-del{background:none;border:none;color:#555;cursor:pointer;font-size:13px;padding:2px 4px;}
+  .hi-del:active{color:var(--red);}
+  .no-hist{text-align:center;padding:14px;color:var(--muted);font-size:12px;}
+
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1e40af;color:white;padding:8px 18px;border-radius:16px;font-size:12px;font-weight:700;z-index:9999;display:none;}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-top">
+    <div><h1>📏 GPS Measure</h1></div>
+    <div class="gps-dot" id="gpsStatus" style="color:var(--muted)">📡 Getting GPS...</div>
+  </div>
+</div>
+
+<!-- RESULT -->
+<div class="result-box">
+  <div class="res-main" id="resMain">0.00</div>
+  <div class="res-unit">METERS</div>
+  <div class="res-conversions">
+    <div class="res-conv"><div class="rc-val" id="resFt">0.00</div><div class="rc-label">Feet</div></div>
+    <div class="res-conv"><div class="rc-val" id="resKm">0.000</div><div class="rc-label">KM</div></div>
+    <div class="res-conv"><div class="rc-val" id="resMi">0.000</div><div class="rc-label">Miles</div></div>
+    <div class="res-conv"><div class="rc-val" id="resIn">0.0</div><div class="rc-label">Inches</div></div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<div class="bottom">
+  <div class="acc-bar" id="accBar">Accuracy: waiting for GPS...</div>
+
+  <div class="point-row">
+    <button class="btn-point btn-a" id="btnA" onclick="setPoint('A')">
+      📍 Set Point A
+      <span class="btn-sub" id="subA">Start point</span>
+    </button>
+    <button class="btn-point btn-b" id="btnB" onclick="setPoint('B')">
+      🔒 Lock Point B
+      <span class="btn-sub" id="subB">Updates live</span>
+    </button>
+  </div>
+
+  <div class="action-row">
+    <button class="btn-action btn-measure" onclick="measure()" id="btnMeasure" disabled>📐 Measure</button>
+    <button class="btn-action btn-clear" onclick="clearAll()">🗑 Clear</button>
+    <button class="btn-action btn-save" onclick="saveMeasure()" id="btnSave" disabled>💾 Save</button>
+  </div>
+
+  <button class="hist-toggle" onclick="toggleHist()">🗂 Saved Measurements ▾</button>
+  <div class="hist-panel" id="histPanel">
+    <div id="histList"><div class="no-hist">No saved measurements</div></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const SK = 'gps_measure_v1';
+  let map, markerA, markerB, lineAB;
+  let pointA = null, pointB = null;
+  let currentPos = null;
+  let lastDist = 0;
+  let histOpen = false;
+
+  // Init map centered on Dibrugarh
+  map = L.map('map',{zoomControl:true,attributionControl:false}).setView([27.4728,94.9120],16);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,crossOrigin:true}).addTo(map);
+
+  // Icons
+  const iconA = L.divIcon({html:`<div style="background:#22c55e;border:3px solid white;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:white;box-shadow:0 2px 6px rgba(0,0,0,0.5)">A</div>`,className:'',iconSize:[22,22],iconAnchor:[11,11]});
+  const iconB = L.divIcon({html:`<div style="background:#ef4444;border:3px solid white;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:white;box-shadow:0 2px 6px rgba(0,0,0,0.5)">B</div>`,className:'',iconSize:[22,22],iconAnchor:[11,11]});
+
+  // Live GPS watch
+  let watchId = null;
+  if(navigator.geolocation){
+    watchId = navigator.geolocation.watchPosition(
+      pos=>{
+        currentPos = {lat:pos.coords.latitude, lng:pos.coords.longitude};
+        const acc = pos.coords.accuracy;
+        const accEl = document.getElementById('accBar');
+        if(acc<=10){accEl.innerHTML=`Accuracy: <span class="acc-good">±${acc.toFixed(0)}m ✅ Excellent</span>`;}
+        else if(acc<=30){accEl.innerHTML=`Accuracy: <span class="acc-good">±${acc.toFixed(0)}m 👍 Good</span>`;}
+        else{accEl.innerHTML=`Accuracy: <span class="acc-bad">±${acc.toFixed(0)}m ⚠️ Move outside</span>`;}
+        document.getElementById('gpsStatus').textContent='📡 GPS Live';
+        document.getElementById('gpsStatus').style.color='#22c55e';
+
+        // LIVE UPDATE — if Point A is set, calculate live distance to current position
+        if(pointA && !pointB){
+          const liveDist = haversine(pointA.lat, pointA.lng, currentPos.lat, currentPos.lng);
+          lastDist = liveDist;
+          updateResult(liveDist);
+          // Update live marker
+          if(markerB) markerB.remove();
+          markerB = L.marker([currentPos.lat, currentPos.lng],{icon:iconB}).addTo(map);
+          drawLine();
+          document.getElementById('btnSave').disabled = liveDist < 0.5;
+          document.getElementById('subB').textContent=`Live: ${liveDist.toFixed(1)}m`;
+        }
+
+        map.setView([currentPos.lat, currentPos.lng], map.getZoom());
+      },
+      err=>{
+        document.getElementById('gpsStatus').textContent='⚠️ GPS Error';
+        document.getElementById('gpsStatus').style.color='#ef4444';
+        document.getElementById('accBar').innerHTML='<span style="color:#ef4444">GPS not available — needs HTTPS (GitHub Pages)</span>';
+      },
+      {enableHighAccuracy:true, maximumAge:1000, timeout:15000}
+    );
+  }
+
+  function setPoint(which){
+    if(!currentPos){showToast('⚠️ Waiting for GPS signal!');return;}
+    if(which==='A'){
+      pointA={...currentPos};
+      if(markerA) markerA.remove();
+      markerA=L.marker([pointA.lat,pointA.lng],{icon:iconA}).addTo(map).bindPopup('Point A').openPopup();
+      document.getElementById('btnA').classList.add('set');
+      document.getElementById('subA').textContent=`${pointA.lat.toFixed(5)}, ${pointA.lng.toFixed(5)}`;
+      showToast('✅ Point A set!');
+    } else {
+      pointB={...currentPos};
+      if(markerB) markerB.remove();
+      markerB=L.marker([pointB.lat,pointB.lng],{icon:iconB}).addTo(map).bindPopup('Point B').openPopup();
+      document.getElementById('btnB').classList.add('set');
+      document.getElementById('subB').textContent=`${pointB.lat.toFixed(5)}, ${pointB.lng.toFixed(5)}`;
+      showToast('✅ Point B set!');
+    }
+    if(pointA&&pointB){
+      document.getElementById('btnMeasure').disabled=false;
+      // auto measure
+      measure();
+    }
+    drawLine();
+  }
+
+  function measure(){
+    if(!pointA||!pointB){showToast('Set both points first!');return;}
+    const dist=haversine(pointA.lat,pointA.lng,pointB.lat,pointB.lng);
+    lastDist=dist;
+    updateResult(dist);
+    document.getElementById('btnSave').disabled=false;
+    fitMap();
+  }
+
+  function updateResult(m){
+    document.getElementById('resMain').textContent=m.toFixed(2);
+    document.getElementById('resFt').textContent=(m*3.28084).toFixed(2);
+    document.getElementById('resKm').textContent=(m/1000).toFixed(3);
+    document.getElementById('resMi').textContent=(m/1609.34).toFixed(4);
+    document.getElementById('resIn').textContent=(m*39.3701).toFixed(1);
+  }
+
+  function drawLine(){
+    if(lineAB){lineAB.remove();lineAB=null;}
+    if(pointA&&pointB){
+      lineAB=L.polyline([[pointA.lat,pointA.lng],[pointB.lat,pointB.lng]],
+        {color:'#eab308',weight:4,opacity:0.9,dashArray:'8,6'}).addTo(map);
+    }
+  }
+
+  function fitMap(){
+    if(pointA&&pointB){
+      map.fitBounds([[pointA.lat,pointA.lng],[pointB.lat,pointB.lng]],{padding:[40,40]});
+    }
+  }
+
+  function clearAll(){
+    pointA=null;pointB=null;lastDist=0;
+    if(markerA){markerA.remove();markerA=null;}
+    if(markerB){markerB.remove();markerB=null;}
+    if(lineAB){lineAB.remove();lineAB=null;}
+    document.getElementById('btnA').classList.remove('set');
+    document.getElementById('btnB').classList.remove('set');
+    document.getElementById('subA').textContent='Start point';
+    document.getElementById('subB').textContent='End point';
+    document.getElementById('btnMeasure').disabled=true;
+    document.getElementById('btnSave').disabled=true;
+    updateResult(0);
+    showToast('Cleared!');
+  }
+
+  function saveMeasure(){
+    if(!lastDist){showToast('Nothing to save!');return;}
+    const hist=loadHist();
+    const now=new Date();
+    hist.unshift({
+      id:Date.now(),
+      m:lastDist.toFixed(2),
+      ft:(lastDist*3.28084).toFixed(2),
+      km:(lastDist/1000).toFixed(3),
+      date:now.toLocaleDateString('en-IN'),
+      time:now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}),
+      a:pointA,b:pointB
+    });
+    if(hist.length>30)hist.pop();
+    localStorage.setItem(SK,JSON.stringify(hist));
+    renderHist();showToast('✅ Saved!');
+    document.getElementById('btnSave').disabled=true;
+  }
+
+  function loadHist(){try{return JSON.parse(localStorage.getItem(SK))||[];}catch{return[];}}
+
+  function renderHist(){
+    const hist=loadHist();
+    const list=document.getElementById('histList');
+    if(!hist.length){list.innerHTML='<div class="no-hist">No saved measurements</div>';return;}
+    list.innerHTML=hist.map(h=>`
+      <div class="hi">
+        <div>
+          <div class="hi-val">${h.m} m &nbsp;|&nbsp; ${h.ft} ft &nbsp;|&nbsp; ${h.km} km</div>
+          <div class="hi-meta">📅 ${h.date} ${h.time}</div>
+        </div>
+        <button class="hi-del" onclick="delHist(${h.id})">🗑</button>
+      </div>`).join('');
+  }
+
+  function delHist(id){
+    let hist=loadHist();hist=hist.filter(h=>h.id!==id);
+    localStorage.setItem(SK,JSON.stringify(hist));renderHist();
+  }
+
+  function toggleHist(){
+    histOpen=!histOpen;
+    document.getElementById('histPanel').classList.toggle('open',histOpen);
+    if(histOpen)renderHist();
+  }
+
+  function haversine(lat1,lng1,lat2,lng2){
+    const R=6371000;
+    const dLat=(lat2-lat1)*Math.PI/180;
+    const dLng=(lng2-lng1)*Math.PI/180;
+    const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+    return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+  }
+
+  function showToast(msg){
+    const t=document.getElementById('toast');
+    t.textContent=msg;t.style.display='block';
+    setTimeout(()=>t.style.display='none',2000);
+  }
+</script>
+</body>
+</html>
